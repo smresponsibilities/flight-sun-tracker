@@ -33,12 +33,12 @@ export default function HeroVerdictBanner({
   const flightDurationFormatted = `${durationHrs}h ${durationMins}m`;
 
   // Determine Seat & Label
-  let seatLabel = 'SEAT 12A [PORT / LEFT SIDE]';
+  let seatLabel = 'Seat 12A · Port (Left)';
   let badgeText = '82% Shaded Flight Duration';
   let sideDesc = `Avoid direct sunlight glare on your screen across this ${flightDurationFormatted} flight.`;
 
   if (recommendation === 'left') {
-    seatLabel = 'SEAT 12A [PORT / LEFT SIDE]';
+    seatLabel = 'Seat 12A · Port (Left)';
     if (isShadeMode) {
       const shadePct = Math.max(50, 100 - sunSideDistribution.leftPercent);
       badgeText = `${shadePct}% Shaded Flight Duration`;
@@ -48,7 +48,7 @@ export default function HeroVerdictBanner({
       sideDesc = `Port side gives prime views of the sun, cloudscapes, and horizon illumination throughout this ${flightDurationFormatted} route.`;
     }
   } else if (recommendation === 'right') {
-    seatLabel = 'SEAT 12K [STARBOARD / RIGHT SIDE]';
+    seatLabel = 'Seat 12K · Starboard (Right)';
     if (isShadeMode) {
       const shadePct = Math.max(50, 100 - sunSideDistribution.rightPercent);
       badgeText = `${shadePct}% Shaded Flight Duration`;
@@ -59,7 +59,7 @@ export default function HeroVerdictBanner({
     }
   } else {
     // Either / Night flight
-    seatLabel = 'SEAT 12A OR 12K [BALANCED REST]';
+    seatLabel = 'Seat 12A or 12K · Balanced';
     if (sunSideDistribution.nightPercent > 50) {
       badgeText = `${sunSideDistribution.nightPercent}% Night Flight (Zero Glare)`;
       sideDesc = `Predominantly night flight (${flightDurationFormatted}) with zero direct solar glare. Either side offers optimal darkness for rest and sleep.`;

@@ -1,15 +1,13 @@
 /**
  * Animated Cel-Shaded Earth Texture Generator
- * Generates a high-contrast equirectangular texture for stylized 3D Earth rendering:
- * - Solid vibrant emerald continents (#10b981)
- * - Deep slate oceans (#0f172a)
- * - Zero wireframe vector lines
- * - Equirectangular UV mapping (2048x1024)
+ * Generates a high-contrast, Jumpseat-grade stylized equirectangular texture:
+ * - Uses real 2048x1024 Earth coastlines & elevation from /earth-topology.png when loaded
+ * - Falls back to EXPANDED_LANDMASSES vector polygons immediately before async image load
+ * - Deep slate-navy oceans (#0b1e33), stylized cel-shaded emerald/olive continents, zero wireframes
  */
 
 import { CONTINENTS } from './worldLand';
 
-// Additional islands and detailed landmasses to enrich the stylized animated earth
 export const EXPANDED_LANDMASSES: [number, number][][] = [
   ...CONTINENTS,
   // Antarctica
@@ -54,116 +52,149 @@ export const EXPANDED_LANDMASSES: [number, number][][] = [
 ];
 
 let cachedCanvas: HTMLCanvasElement | null = null;
-let cachedDataUrl: string | null = null;
+let topologyLoaded = false;
 
-export function generateAnimatedEarthCanvas(): HTMLCanvasElement {
-  if (typeof document === 'undefined') {
-    // Return dummy canvas for SSR safety
-    return {} as HTMLCanvasElement;
+function drawFallbackPolygons(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  // Deep oceanic navy-slate
+  const oceanGrad = ctx.createLinearGradient(0, 0, 0, height);
+  oceanGrad.addColorStop(0, '#0c233a');
+  oceanGrad.addColorStop(0.5, '#0f2d4a');
+  oceanGrad.addColorStop(1, '#0b1d30');
+  ctx.fillStyle = oceanGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle continental shelf
+  ctx.strokeStyle = '#163c5e';
+  ctx.lineWidth = 10;
+  EXPANDED_LANDMASSES.forEach((poly) => {
+    if (poly.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(((poly[0][0] + 180) / 360) * width, ((90 - poly[0][1]) / 180) * height);
+    for (let i = 1; i < poly.length; i++) {
+      ctx.lineTo(((poly[i][0] + 180) / 360) * width, ((90 - poly[i][1]) / 180) * height);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  });
+
+  // Solid vibrant stylized continents
+  ctx.fillStyle = '#2e7d52';
+  ctx.strokeStyle = '#3ea36c';
+  ctx.lineWidth = 2;
+  EXPANDED_LANDMASSES.forEach((poly) => {
+    if (poly.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(((poly[0][0] + 180) / 360) * width, ((90 - poly[0][1]) / 180) * height);
+    for (let i = 1; i < poly.length; i++) {
+      ctx.lineTo(((poly[i][0] + 180) / 360) * width, ((90 - poly[i][1]) / 180) * height);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  });
+}
+
+function renderTopologyCelShaded(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  width: number,
+  height: number
+) {
+  const tmp = document.createElement('canvas');
+  tmp.width = width;
+  tmp.height = height;
+  const tctx = tmp.getContext('2d');
+  if (!tctx) return;
+
+  tctx.drawImage(img, 0, 0, width, height);
+  const srcData = tctx.getImageData(0, 0, width, height);
+  const dstData = ctx.createImageData(width, height);
+  const src = srcData.data;
+  const dst = dstData.data;
+
+  for (let i = 0; i < src.length; i += 4) {
+    const elev = src[i];
+    const pixelIdx = i >> 2;
+    const y = Math.floor(pixelIdx / width);
+    const latNorm = Math.abs((y / height) - 0.5) * 2;
+
+    if (elev <= 2) {
+      // Deep slate-navy ocean with subtle polar cooling
+      const poleMix = Math.max(0, (latNorm - 0.72) / 0.28);
+      dst[i] = Math.round(13 + poleMix * 16);
+      dst[i + 1] = Math.round(35 + poleMix * 28);
+      dst[i + 2] = Math.round(58 + poleMix * 30);
+      dst[i + 3] = 255;
+    } else if (latNorm > 0.82 && elev > 10) {
+      // Polar ice cap
+      dst[i] = 216;
+      dst[i + 1] = 228;
+      dst[i + 2] = 238;
+      dst[i + 3] = 255;
+    } else if (elev < 28) {
+      // Coastal lowlands: vibrant cel-shaded emerald
+      dst[i] = 44;
+      dst[i + 1] = 126;
+      dst[i + 2] = 82;
+      dst[i + 3] = 255;
+    } else if (elev < 75) {
+      // Continental plains: rich olive-green
+      dst[i] = 68;
+      dst[i + 1] = 148;
+      dst[i + 2] = 88;
+      dst[i + 3] = 255;
+    } else if (elev < 140) {
+      // Plateaus / arid highlands: warm sage-ochre
+      dst[i] = 112;
+      dst[i + 1] = 152;
+      dst[i + 2] = 94;
+      dst[i + 3] = 255;
+    } else {
+      // Mountain ranges: crisp cel-shaded slate-stone
+      dst[i] = 158;
+      dst[i + 1] = 172;
+      dst[i + 2] = 162;
+      dst[i + 3] = 255;
+    }
   }
 
-  if (cachedCanvas) {
-    return cachedCanvas;
+  ctx.putImageData(dstData, 0, 0);
+}
+
+export function generateAnimatedEarthCanvas(onTextureReady?: () => void): HTMLCanvasElement {
+  if (typeof document === 'undefined') {
+    return {} as HTMLCanvasElement;
   }
 
   const width = 2048;
   const height = 1024;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
 
-  if (!ctx) return canvas;
-
-  // 1. Deep Slate Ocean background (#0f172a)
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, width, height);
-
-  // Subtle ocean bathymetry shelf tint around continents
-  ctx.fillStyle = '#1e293b';
-  EXPANDED_LANDMASSES.forEach((poly) => {
-    if (poly.length < 2) return;
-    ctx.beginPath();
-    const firstX = ((poly[0][0] + 180) / 360) * width;
-    const firstY = ((90 - poly[0][1]) / 180) * height;
-    ctx.moveTo(firstX, firstY);
-    for (let i = 1; i < poly.length; i++) {
-      const x = ((poly[i][0] + 180) / 360) * width;
-      const y = ((90 - poly[i][1]) / 180) * height;
-      ctx.lineTo(x, y);
+  if (!cachedCanvas) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      drawFallbackPolygons(ctx, width, height);
     }
-    ctx.closePath();
-    ctx.lineWidth = 14;
-    ctx.strokeStyle = '#1e293b';
-    ctx.stroke();
-  });
-
-  // 2. Solid Vibrant Emerald Continents (#10b981)
-  ctx.fillStyle = '#10b981';
-  ctx.strokeStyle = '#34d399';
-  ctx.lineWidth = 2.5;
-
-  EXPANDED_LANDMASSES.forEach((poly) => {
-    if (poly.length < 2) return;
-    ctx.beginPath();
-    const firstX = ((poly[0][0] + 180) / 360) * width;
-    const firstY = ((90 - poly[0][1]) / 180) * height;
-    ctx.moveTo(firstX, firstY);
-    for (let i = 1; i < poly.length; i++) {
-      const x = ((poly[i][0] + 180) / 360) * width;
-      const y = ((90 - poly[i][1]) / 180) * height;
-      ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  });
-
-  // 3. Stylized Topography & Biome Accent (Cel-shaded continental core)
-  ctx.fillStyle = '#059669';
-  EXPANDED_LANDMASSES.forEach((poly) => {
-    if (poly.length < 5) return;
-    ctx.save();
-    ctx.beginPath();
-    // Inset polygon slightly toward center
-    let avgLon = 0;
-    let avgLat = 0;
-    poly.forEach(([lon, lat]) => {
-      avgLon += lon;
-      avgLat += lat;
-    });
-    avgLon /= poly.length;
-    avgLat /= poly.length;
-
-    const scale = 0.75;
-    const p0Lon = avgLon + (poly[0][0] - avgLon) * scale;
-    const p0Lat = avgLat + (poly[0][1] - avgLat) * scale;
-    const firstX = ((p0Lon + 180) / 360) * width;
-    const firstY = ((90 - p0Lat) / 180) * height;
-    ctx.moveTo(firstX, firstY);
-
-    for (let i = 1; i < poly.length; i++) {
-      const pLon = avgLon + (poly[i][0] - avgLon) * scale;
-      const pLat = avgLat + (poly[i][1] - avgLat) * scale;
-      const x = ((pLon + 180) / 360) * width;
-      const y = ((90 - pLat) / 180) * height;
-      ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  });
-
-  cachedCanvas = canvas;
-  return canvas;
-}
-
-export function getAnimatedEarthDataUrl(): string {
-  if (cachedDataUrl) return cachedDataUrl;
-  const canvas = generateAnimatedEarthCanvas();
-  if (canvas && typeof canvas.toDataURL === 'function') {
-    cachedDataUrl = canvas.toDataURL('image/png');
-    return cachedDataUrl;
+    cachedCanvas = canvas;
   }
-  return '';
+
+  if (!topologyLoaded) {
+    const img = new Image();
+    img.src = '/earth-topology.png';
+    img.onload = () => {
+      if (!cachedCanvas) return;
+      const ctx = cachedCanvas.getContext('2d');
+      if (ctx) {
+        renderTopologyCelShaded(ctx, img, width, height);
+        topologyLoaded = true;
+        if (onTextureReady) onTextureReady();
+      }
+    };
+  } else if (onTextureReady) {
+    onTextureReady();
+  }
+
+  return cachedCanvas;
 }

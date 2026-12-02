@@ -175,12 +175,12 @@ export default function FlightHeaderBar({
 
             {/* 6-Way Visual Engine Switcher + Live Comparison */}
             <div className="border-l border-white/10 pl-4 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] uppercase text-[var(--foreground-muted)] tracking-wider">
-                  VISUAL ENGINE SWITCHER
+                  Visual Engine
                 </span>
-                <span className="text-[9px] px-1.5 py-0.2 rounded bg-zinc-800 text-[var(--cabin-cyan)] font-mono-numbers">
-                  6 MODES + COMPARE
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 font-medium">
+                  6 Modes
                 </span>
               </div>
 
@@ -189,99 +189,99 @@ export default function FlightHeaderBar({
                 <button
                   type="button"
                   onClick={() => onSelectEngineMode('three-animated')}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold font-mono-numbers transition-all ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all ${
                     engineMode === 'three-animated'
-                      ? 'bg-emerald-950/80 text-[var(--alert-emerald)] border border-[var(--alert-emerald)] shadow-sm'
-                      : 'bg-zinc-900/80 text-zinc-400 hover:text-white border border-white/5'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50 shadow-sm'
+                      : 'bg-white/5 text-zinc-400 hover:text-white border border-white/10'
                   }`}
-                  title="Three.js: Cel-shaded solid 3D Earth, solid vibrant continents & deep slate oceans (NO wireframe)"
+                  title="Three.js: Cel-shaded solid 3D Earth, solid vibrant continents & deep slate oceans"
                 >
-                  [1. 3JS ANIM]
+                  3JS · Animated
                 </button>
 
                 {/* 2. 3JS 3D Satellite */}
                 <button
                   type="button"
                   onClick={() => onSelectEngineMode('three-satellite')}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold font-mono-numbers transition-all ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all ${
                     engineMode === 'three-satellite'
-                      ? 'bg-sky-950/80 text-[var(--cabin-cyan)] border border-[var(--cabin-cyan)] shadow-sm'
-                      : 'bg-zinc-900/80 text-zinc-400 hover:text-white border border-white/5'
+                      ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50 shadow-sm'
+                      : 'bg-white/5 text-zinc-400 hover:text-white border border-white/10'
                   }`}
                   title="Three.js: NASA Blue Marble + Black Marble night lights + directional terminator"
                 >
-                  [2. 3JS SAT]
+                  3JS · Satellite
                 </button>
 
                 {/* 3. 3JS 2D Tactical */}
                 <button
                   type="button"
                   onClick={() => onSelectEngineMode('three-tactical')}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold font-mono-numbers transition-all ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all ${
                     engineMode === 'three-tactical'
-                      ? 'bg-zinc-800 text-white border border-zinc-500 shadow-sm'
-                      : 'bg-zinc-900/80 text-zinc-400 hover:text-white border border-white/5'
+                      ? 'bg-white/15 text-white border border-white/30 shadow-sm'
+                      : 'bg-white/5 text-zinc-400 hover:text-white border border-white/10'
                   }`}
                   title="Three.js / 2D Tactical equirectangular radar canvas"
                 >
-                  [3. 3JS TACT]
+                  3JS · 2D
                 </button>
 
                 {/* 4. Native WebGL 3D Animated */}
                 <button
                   type="button"
                   onClick={() => onSelectEngineMode('webgl-animated')}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold font-mono-numbers transition-all ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all ${
                     engineMode === 'webgl-animated'
-                      ? 'bg-emerald-950/80 text-[var(--alert-emerald)] border border-[var(--alert-emerald)] shadow-sm'
-                      : 'bg-zinc-900/80 text-zinc-400 hover:text-white border border-white/5'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50 shadow-sm'
+                      : 'bg-white/5 text-zinc-400 hover:text-white border border-white/10'
                   }`}
                   title="Pure WebGL: Cel-shaded solid 3D Earth with hemispherical solar illumination"
                 >
-                  [4. GL ANIM]
+                  GL · Animated
                 </button>
 
                 {/* 5. Native WebGL 3D Satellite */}
                 <button
                   type="button"
                   onClick={() => onSelectEngineMode('webgl-satellite')}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold font-mono-numbers transition-all ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all ${
                     engineMode === 'webgl-satellite'
-                      ? 'bg-sky-950/80 text-[var(--cabin-cyan)] border border-[var(--cabin-cyan)] shadow-sm'
-                      : 'bg-zinc-900/80 text-zinc-400 hover:text-white border border-white/5'
+                      ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50 shadow-sm'
+                      : 'bg-white/5 text-zinc-400 hover:text-white border border-white/10'
                   }`}
                   title="Pure WebGL: Raw GL shaders NASA satellite cartography"
                 >
-                  [5. GL SAT]
+                  GL · Satellite
                 </button>
 
                 {/* 6. Native WebGL 2D Tactical */}
                 <button
                   type="button"
                   onClick={() => onSelectEngineMode('webgl-tactical')}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold font-mono-numbers transition-all ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all ${
                     engineMode === 'webgl-tactical'
-                      ? 'bg-zinc-800 text-white border border-zinc-500 shadow-sm'
-                      : 'bg-zinc-900/80 text-zinc-400 hover:text-white border border-white/5'
+                      ? 'bg-white/15 text-white border border-white/30 shadow-sm'
+                      : 'bg-white/5 text-zinc-400 hover:text-white border border-white/10'
                   }`}
                   title="Native WebGL: 2D Tactical equirectangular radar"
                 >
-                  [6. GL TACT]
+                  GL · 2D
                 </button>
 
                 {/* 7. Dynamic Live Comparison */}
                 <button
                   type="button"
                   onClick={() => onSelectEngineMode('comparison')}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold font-mono-numbers transition-all flex items-center gap-1 ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all flex items-center gap-1 ${
                     engineMode === 'comparison'
-                      ? 'bg-amber-950/80 text-[var(--solar-amber)] border border-[var(--solar-amber)] shadow-md shadow-amber-500/20'
-                      : 'bg-zinc-900/80 text-amber-400/80 hover:text-amber-300 border border-amber-500/30'
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-400/50 shadow-md shadow-amber-500/10'
+                      : 'bg-white/5 text-amber-300/80 hover:text-amber-200 border border-amber-500/25'
                   }`}
                   title="Dynamic Live Comparison: Dual-viewport split-screen with camera lockstep"
                 >
                   <IconGlobe size={11} />
-                  <span>[LIVE COMPARE]</span>
+                  <span>Compare</span>
                 </button>
               </div>
             </div>

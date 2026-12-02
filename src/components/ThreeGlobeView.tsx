@@ -8,6 +8,7 @@ import { getSubsolarPoint } from '@/lib/solarTerminator';
 import { IconPlane } from './AviationIcons';
 
 import { generateAnimatedEarthCanvas } from '@/lib/data/animatedEarthTexture';
+import { GLOBE_GEO_LABELS } from '@/lib/globeLabels';
 
 interface ThreeGlobeViewProps {
   departure: Airport;
@@ -148,6 +149,8 @@ export default function ThreeGlobeView({
   syncCamera,
 }: ThreeGlobeViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const subsolarCoordsRef = useRef<{ lat: number; lon: number }>({ lat: 0, lon: 0 });
   const [isAutoTrack, setIsAutoTrack] = useState(false);
   const isInternalCameraUpdate = useRef(false);
 
@@ -228,19 +231,19 @@ export default function ThreeGlobeView({
     const width = container.clientWidth || 800;
     const height = container.clientHeight || 480;
 
-    // 1. Scene
+    // 1. Scene (deep OLED space black)
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x04060d);
+    scene.background = new THREE.Color(0x020305);
     sceneRef.current = scene;
 
     // 2. Camera
     const camera = new THREE.PerspectiveCamera(45, width / height, 1, 3000);
     cameraRef.current = camera;
 
-    // 3. Renderer with high performance (pixel ratio capped at 1 for 60fps smoothness)
+    // 3. Renderer (Retina-sharp up to 2x DPR for crisp aviation visuals)
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(1);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
@@ -293,14 +296,17 @@ export default function ThreeGlobeView({
     const starField = new THREE.Points(starsGeo, starsMat);
     scene.add(starField);
 
-    // 6. Earth Shader: Animated Solid Cel-Shaded vs NASA Satellite Cartography
+    // 6. Earth Shader: Jumpseat-grade Cel-Shaded vs NASA Satellite Cartography
     let dayTexture: THREE.Texture;
     let nightTexture: THREE.Texture | null = null;
 
     if (visualMode === 'animated') {
-      const animCanvas = generateAnimatedEarthCanvas();
+      const animCanvas = generateAnimatedEarthCanvas(() => {
+        if (dayTexture) dayTexture.needsUpdate = true;
+      });
       dayTexture = new THREE.CanvasTexture(animCanvas);
       dayTexture.colorSpace = THREE.SRGBColorSpace;
+      dayTexture.anisotropy = 4;
       earthUniformsRef.current.uDayTexture.value = dayTexture;
     } else {
       const textureLoader = new THREE.TextureLoader();
@@ -308,6 +314,8 @@ export default function ThreeGlobeView({
       nightTexture = textureLoader.load('/earth-night.jpg');
       dayTexture.colorSpace = THREE.SRGBColorSpace;
       nightTexture.colorSpace = THREE.SRGBColorSpace;
+      dayTexture.anisotropy = 4;
+      nightTexture.anisotropy = 4;
       earthUniformsRef.current.uDayTexture.value = dayTexture;
       earthUniformsRef.current.uNightTexture.value = nightTexture;
     }
@@ -324,20 +332,21 @@ export default function ThreeGlobeView({
         vec3 s = normalize(uSunDirection);
         float sunDot = dot(n, s);
 
-        // Realistic hemispherical solar illumination: exactly half daylight, half deep night shadow
-        float dayFactor = smoothstep(-0.02, 0.02, sunDot);
+        // Smooth realistic hemispherical solar terminator
+        float dayFactor = smoothstep(-0.15, 0.14, sunDot);
 
         vec4 mapSample = texture2D(uDayTexture, vUv);
 
-        // Solid vibrant continents & deep slate oceans
-        vec3 dayColor = mapSample.rgb * (0.35 + 0.65 * max(0.0, sunDot));
-        vec3 nightColor = mapSample.rgb * 0.07 + vec3(0.01, 0.02, 0.04);
+        // Stylized cel-shaded daylight with subtle atmospheric limb lift
+        float diffuse = clamp(sunDot, 0.0, 1.0);
+        vec3 dayColor = mapSample.rgb * (0.42 + 0.62 * pow(diffuse, 0.85));
+        vec3 nightColor = mapSample.rgb * 0.14 + vec3(0.012, 0.022, 0.042);
 
-        // Cel-shaded solar terminator rim
-        float rimZone = 1.0 - smoothstep(0.0, 0.03, abs(sunDot));
-        vec3 sunsetRim = vec3(1.0, 0.6, 0.2) * (rimZone * 0.18);
+        // Soft twilight warmth only inside transition band
+        float twilight = smoothstep(-0.14, 0.0, sunDot) * (1.0 - smoothstep(0.0, 0.14, sunDot));
+        vec3 twilightTint = vec3(0.75, 0.42, 0.22) * (twilight * 0.12);
 
-        vec3 finalColor = mix(nightColor, dayColor, dayFactor) + sunsetRim;
+        vec3 finalColor = mix(nightColor, dayColor, dayFactor) + twilightTint;
         gl_FragColor = vec4(finalColor, 1.0);
       }
     ` : `
@@ -353,24 +362,24 @@ export default function ThreeGlobeView({
         vec3 s = normalize(uSunDirection);
         float sunDot = dot(n, s);
 
-        // Day factor: crisp terminator transition (-0.05 to +0.05)
-        float dayFactor = smoothstep(-0.05, 0.05, sunDot);
+        // Smooth realistic twilight terminator
+        float dayFactor = smoothstep(-0.16, 0.14, sunDot);
 
         vec4 daySample = texture2D(uDayTexture, vUv);
         vec4 nightSample = texture2D(uNightTexture, vUv);
 
-        // Sunlit day side: clean realistic cosine lighting
+        // Sunlit day side: crisp balanced albedo
         float diffuse = clamp(sunDot, 0.0, 1.0);
-        vec3 dayColor = daySample.rgb * (0.18 + 0.88 * diffuse);
+        vec3 dayColor = daySample.rgb * (0.28 + 0.82 * pow(diffuse, 0.88));
 
-        // Subtle twilight golden rim strictly along terminator line
-        float rimZone = 1.0 - smoothstep(0.0, 0.05, abs(sunDot));
-        vec3 sunsetRim = vec3(1.0, 0.55, 0.15) * (rimZone * 0.22);
+        // Soft natural twilight band
+        float twilight = smoothstep(-0.15, 0.0, sunDot) * (1.0 - smoothstep(0.0, 0.14, sunDot));
+        vec3 twilightTint = vec3(0.85, 0.45, 0.18) * (twilight * 0.10);
 
-        // Night side: night city lights against deep ocean
-        vec3 nightColor = nightSample.rgb * 1.5;
+        // Night side: subtle dark landmass + warm city lights
+        vec3 nightColor = daySample.rgb * 0.055 + nightSample.rgb * 1.35;
 
-        vec3 finalColor = mix(nightColor, dayColor, dayFactor) + sunsetRim;
+        vec3 finalColor = mix(nightColor, dayColor, dayFactor) + twilightTint;
         gl_FragColor = vec4(finalColor, 1.0);
       }
     `;
@@ -398,32 +407,36 @@ export default function ThreeGlobeView({
     const globeMesh = new THREE.Mesh(globeGeo, earthMat);
     scene.add(globeMesh);
 
-    // 7. Atmospheric Scattering Rim Glow (Fresnel Shader)
-    const atmosphereGeo = new THREE.SphereGeometry(GLOBE_RADIUS * 1.015, 48, 48);
+    // 7. Atmospheric Scattering Rim Glow (Sunlit-weighted Fresnel Halo)
+    const atmosphereGeo = new THREE.SphereGeometry(GLOBE_RADIUS * 1.018, 64, 64);
     const atmosphereMat = new THREE.ShaderMaterial({
       uniforms: {
         uSunDirection: atmosphereUniformsRef.current.uSunDirection,
       },
       vertexShader: `
         varying vec3 vNormal;
+        varying vec3 vWorldNormal;
         varying vec3 vPosition;
         void main() {
           vNormal = normalize(normalMatrix * normal);
+          vWorldNormal = normalize((modelMatrix * vec4(position, 1.0)).xyz);
           vPosition = (modelViewMatrix * vec4(position, 1.0)).xyz;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
       fragmentShader: `
         varying vec3 vNormal;
+        varying vec3 vWorldNormal;
         varying vec3 vPosition;
         uniform vec3 uSunDirection;
 
         void main() {
           vec3 viewDir = normalize(-vPosition);
-          float fresnel = pow(1.0 - max(0.0, dot(vNormal, viewDir)), 3.0);
+          float fresnel = pow(1.0 - max(0.0, dot(vNormal, viewDir)), 3.6);
+          float sunFacing = smoothstep(-0.25, 0.45, dot(normalize(vWorldNormal), normalize(uSunDirection)));
+          float alpha = fresnel * (0.08 + 0.52 * sunFacing);
 
-          // Atmospheric rim glow: subtle cyan #38bdf8
-          gl_FragColor = vec4(0.22, 0.74, 0.97, fresnel * 0.45);
+          gl_FragColor = vec4(0.38, 0.72, 0.98, alpha);
         }
       `,
       blending: THREE.AdditiveBlending,
@@ -476,8 +489,22 @@ export default function ThreeGlobeView({
     const ambientLight = new THREE.AmbientLight(0x334155, 0.8);
     scene.add(ambientLight);
 
-    // 13. Animation Loop
+    // 13. Animation Loop with 60 FPS 3D-to-2D Projected Geographic Labels & Airport Pills
     let animationFrameId: number;
+    const projVec = new THREE.Vector3();
+    const camDirVec = new THREE.Vector3();
+
+    const projectToOverlay = (lat: number, lon: number, radiusOffset: number, w: number, h: number) => {
+      const pos = latLonToVector3(lat, lon, GLOBE_RADIUS * radiusOffset);
+      const normal = pos.clone().normalize();
+      camDirVec.copy(camera.position).sub(pos).normalize();
+      const facing = normal.dot(camDirVec);
+
+      projVec.copy(pos).project(camera);
+      const x = (projVec.x * 0.5 + 0.5) * w;
+      const y = (-projVec.y * 0.5 + 0.5) * h;
+      return { x, y, facing };
+    };
 
     const animate = (time: number) => {
       animationFrameId = requestAnimationFrame(animate);
@@ -489,6 +516,49 @@ export default function ThreeGlobeView({
 
       controls.update();
       renderer.render(scene, camera);
+
+      // Update projected 2D overlay labels at 60 FPS without React re-renders
+      const overlay = overlayRef.current;
+      if (overlay) {
+        const w = overlay.clientWidth;
+        const h = overlay.clientHeight;
+        if (w > 0 && h > 0) {
+          for (let i = 0; i < GLOBE_GEO_LABELS.length; i++) {
+            const lbl = GLOBE_GEO_LABELS[i];
+            const el = overlay.querySelector<HTMLElement>(`[data-geo-id="${lbl.id}"]`);
+            if (!el) continue;
+            const { x, y, facing } = projectToOverlay(lbl.lat, lbl.lon, 1.005, w, h);
+            if (facing <= 0.15) {
+              el.style.opacity = '0';
+            } else {
+              const alpha = Math.min(1, (facing - 0.15) / 0.3);
+              el.style.opacity = String(alpha * (lbl.kind === 'continent' ? 0.72 : 0.48));
+              el.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+            }
+          }
+
+          const depEl = overlay.querySelector<HTMLElement>('[data-marker="dep"]');
+          if (depEl) {
+            const { x, y, facing } = projectToOverlay(departure.latitude, departure.longitude, 1.012, w, h);
+            depEl.style.opacity = facing > 0.05 ? '1' : '0';
+            depEl.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+          }
+
+          const arrEl = overlay.querySelector<HTMLElement>('[data-marker="arr"]');
+          if (arrEl) {
+            const { x, y, facing } = projectToOverlay(arrival.latitude, arrival.longitude, 1.012, w, h);
+            arrEl.style.opacity = facing > 0.05 ? '1' : '0';
+            arrEl.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+          }
+
+          const sunEl = overlay.querySelector<HTMLElement>('[data-marker="sun"]');
+          if (sunEl) {
+            const { x, y, facing } = projectToOverlay(subsolarCoordsRef.current.lat, subsolarCoordsRef.current.lon, 1.012, w, h);
+            sunEl.style.opacity = facing > 0.08 ? '1' : '0';
+            sunEl.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+          }
+        }
+      }
     };
 
     animationFrameId = requestAnimationFrame(animate);
@@ -567,10 +637,12 @@ export default function ThreeGlobeView({
     });
 
     const curve = new THREE.CatmullRomCurve3(curvePoints);
-    const tubeGeo = new THREE.TubeGeometry(curve, flightPath.length * 3, 0.35, 8, false);
+    const tubeGeo = new THREE.TubeGeometry(curve, flightPath.length * 3, 0.18, 8, false);
 
     const tubeMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0xf8fafc,
+      transparent: true,
+      opacity: 0.92,
       wireframe: false,
     });
 
@@ -595,6 +667,7 @@ export default function ThreeGlobeView({
   // Update Solar Position, Sun Light, and Subsolar Zenith Point
   useEffect(() => {
     const subsolar = getSubsolarPoint(currentTime);
+    subsolarCoordsRef.current = { lat: subsolar.lat, lon: subsolar.lon };
     const sunUnitPos = latLonToVector3(subsolar.lat, subsolar.lon, 1.0).normalize();
 
     // Update shaders
@@ -693,17 +766,17 @@ export default function ThreeGlobeView({
   }, [flightPath, departure, arrival]);
 
   return (
-    <div className="cockpit-card rounded-xl border border-[var(--cockpit-border)] relative overflow-hidden flex flex-col shadow-2xl">
+    <div className="cockpit-card rounded-2xl border border-white/10 relative overflow-hidden flex flex-col shadow-2xl bg-[#020305]">
       {/* 3D Viewport Header Bar */}
       {!hideHeader && (
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--cockpit-border)] bg-zinc-950/85 backdrop-blur-md z-10">
-          <div className="flex items-center gap-2">
-            <div className="w-2.5 h-2.5 rounded-full bg-[var(--alert-emerald)] animate-pulse" />
-            <span className="text-xs font-mono-numbers font-bold uppercase tracking-wider text-white">
-              3D EARTH GLOBE HUD [THREE.JS]
+        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-zinc-950/85 backdrop-blur-md z-10">
+          <div className="flex items-center gap-2.5">
+            <div className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span className="text-xs font-semibold tracking-wide text-white">
+              Three.js Globe
             </span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-[var(--cabin-cyan)] font-mono-numbers font-medium">
-              {visualMode === 'animated' ? 'CEL-SHADED SOLID CONTINENTS' : 'NASA SATELLITE CARTOGRAPHY'}
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 font-medium">
+              {visualMode === 'animated' ? 'Cel-Shaded' : 'NASA Satellite'}
             </span>
           </div>
 
@@ -712,50 +785,95 @@ export default function ThreeGlobeView({
             <button
               type="button"
               onClick={() => setIsAutoTrack(!isAutoTrack)}
-              className={`px-2.5 py-1 rounded text-[11px] font-mono-numbers font-bold transition-all flex items-center gap-1.5 ${
+              className={`px-3 py-1 rounded-full text-[11px] font-medium transition-all flex items-center gap-1.5 ${
                 isAutoTrack
-                  ? 'bg-[var(--alert-emerald)] text-black shadow-lg shadow-emerald-500/20'
-                  : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800 border border-[var(--cockpit-border)]'
+                  ? 'bg-emerald-500 text-black font-semibold shadow-lg shadow-emerald-500/20'
+                  : 'bg-white/10 text-zinc-200 hover:bg-white/15'
               }`}
             >
-              <IconPlane size={12} className={isAutoTrack ? 'text-black' : 'text-zinc-400'} />
-              <span>{isAutoTrack ? '[TRACKING ON]' : '[AUTO-TRACK]'}</span>
+              <IconPlane size={12} className={isAutoTrack ? 'text-black' : 'text-zinc-300'} />
+              <span>{isAutoTrack ? 'Tracking' : 'Auto-Track'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleResetRouteView}
-              className="px-2.5 py-1 rounded text-[11px] font-mono-numbers font-medium bg-zinc-900 text-zinc-300 hover:bg-zinc-800 border border-[var(--cockpit-border)] transition-colors"
+              className="px-3 py-1 rounded-full text-[11px] font-medium bg-white/10 text-zinc-200 hover:bg-white/15 transition-colors"
             >
-              [FRAME ROUTE]
+              Reset View
             </button>
           </div>
         </div>
       )}
 
-      {/* Three.js Canvas Container */}
-      <div
-        ref={containerRef}
-        className="w-full h-[360px] sm:h-[440px] lg:h-[480px] relative cursor-grab active:cursor-grabbing bg-[#04060d]"
-      />
+      {/* Three.js Canvas + Projected 3D Labels Overlay */}
+      <div className="relative w-full h-[360px] sm:h-[440px] lg:h-[480px] bg-[#020305]">
+        <div
+          ref={containerRef}
+          className="w-full h-full cursor-grab active:cursor-grabbing"
+        />
 
-      {/* Floating HUD Overlays */}
-      <div className="absolute bottom-3 left-3 z-10 flex flex-col gap-1.5 pointer-events-none font-mono-numbers">
-        <div className="px-2.5 py-1.5 rounded-lg bg-zinc-950/90 backdrop-blur-md border border-[var(--cockpit-border)] text-[11px] flex items-center gap-2 shadow-lg">
-          <div className="w-2.5 h-2.5 rounded-full bg-[var(--solar-amber)] shadow-sm shadow-amber-500/50" />
-          <span className="text-[var(--foreground-muted)]">[DEP] {departure.iata}:</span>
-          <span className="text-white font-bold">{departure.name}</span>
-        </div>
-        <div className="px-2.5 py-1.5 rounded-lg bg-zinc-950/90 backdrop-blur-md border border-[var(--cockpit-border)] text-[11px] flex items-center gap-2 shadow-lg">
-          <div className="w-2.5 h-2.5 rounded-full bg-[var(--alert-emerald)] shadow-sm shadow-emerald-500/50" />
-          <span className="text-[var(--foreground-muted)]">[ARR] {arrival.iata}:</span>
-          <span className="text-white font-bold">{arrival.name}</span>
+        {/* Projected 3D Geographic Labels & Jumpseat Airport Badges */}
+        <div
+          ref={overlayRef}
+          className="absolute inset-0 pointer-events-none overflow-hidden select-none z-10"
+        >
+          {GLOBE_GEO_LABELS.map((lbl) => (
+            <div
+              key={lbl.id}
+              data-geo-id={lbl.id}
+              style={{ opacity: 0 }}
+              className={`absolute top-0 left-0 whitespace-pre-line text-center leading-tight transition-opacity duration-100 ${
+                lbl.kind === 'continent'
+                  ? 'text-[10px] font-bold tracking-[0.22em] text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]'
+                  : 'text-[9px] font-medium tracking-wide text-sky-200/80 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]'
+              }`}
+            >
+              {lbl.text}
+            </div>
+          ))}
+
+          {/* Departure Pill Badge */}
+          <div
+            data-marker="dep"
+            style={{ opacity: 0 }}
+            className="absolute top-0 left-0 w-8 h-8 rounded-full bg-amber-500 border-2 border-white shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center justify-center text-[10px] font-extrabold text-white tracking-tight"
+          >
+            {departure.iata}
+          </div>
+
+          {/* Arrival Pill Badge */}
+          <div
+            data-marker="arr"
+            style={{ opacity: 0 }}
+            className="absolute top-0 left-0 w-8 h-8 rounded-full bg-emerald-500 border-2 border-white shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center justify-center text-[10px] font-extrabold text-white tracking-tight"
+          >
+            {arrival.iata}
+          </div>
+
+          {/* Subsolar Zenith Badge */}
+          <div
+            data-marker="sun"
+            style={{ opacity: 0 }}
+            className="absolute top-0 left-0 px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 backdrop-blur-sm text-[8px] font-semibold tracking-wider text-amber-200 uppercase"
+          >
+            Zenith
+          </div>
         </div>
       </div>
 
-      <div className="absolute bottom-3 right-3 z-10 pointer-events-none font-mono-numbers">
-        <div className="px-2.5 py-1.5 rounded-lg bg-zinc-950/90 backdrop-blur-md border border-[var(--cockpit-border)] text-[10px] text-[var(--foreground-muted)] shadow-lg">
-          ORBIT: DRAG TO ROTATE | SCROLL TO ZOOM
+      {/* Floating Minimalist Route Pill */}
+      <div className="absolute bottom-3 left-3 z-20 pointer-events-none flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/65 backdrop-blur-md border border-white/10 text-[11px] shadow-lg">
+        <span className="w-2 h-2 rounded-full bg-amber-500" />
+        <span className="text-white font-semibold">{departure.iata}</span>
+        <span className="text-zinc-500">to</span>
+        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+        <span className="text-white font-semibold">{arrival.iata}</span>
+      </div>
+
+      <div className="absolute bottom-3 right-3 z-20 pointer-events-none">
+        <div className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[10px] text-zinc-400">
+          Drag to orbit · Scroll to zoom
         </div>
       </div>
     </div>

@@ -170,40 +170,40 @@ export default function LiveComparisonView({
   return (
     <div className="flex flex-col gap-3 w-full">
       {/* Dynamic Comparison Master Toolbar */}
-      <div className="px-4 py-2.5 rounded-xl bg-zinc-950/90 border border-[var(--cockpit-border)] flex flex-wrap items-center justify-between gap-3 shadow-xl backdrop-blur-md">
+      <div className="px-4 py-2.5 rounded-2xl bg-zinc-950/90 border border-white/10 flex flex-wrap items-center justify-between gap-3 shadow-xl backdrop-blur-md">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <div className="w-2.5 h-2.5 rounded-full bg-[var(--alert-emerald)] animate-pulse" />
-            <span className="text-xs font-mono-numbers font-black uppercase tracking-wider text-white">
-              DYNAMIC LIVE COMPARISON HUD
+            <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="text-xs font-semibold tracking-wide text-white">
+              Live Engine Comparison
             </span>
           </div>
-          <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-800 text-[var(--cabin-cyan)] font-mono-numbers font-bold">
-            60 FPS DUAL LOCKSTEP SYNC
+          <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 font-medium">
+            60 FPS Lockstep
           </span>
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-2 font-mono-numbers">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setIsCameraSyncOn(!isCameraSyncOn)}
-            className={`px-3 py-1 rounded text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`px-3 py-1 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
               isCameraSyncOn
-                ? 'bg-[var(--alert-emerald)] text-black shadow-md shadow-emerald-500/20'
-                : 'bg-zinc-900 text-zinc-400 hover:text-white border border-[var(--cockpit-border)]'
+                ? 'bg-emerald-500 text-black font-semibold shadow-md shadow-emerald-500/20'
+                : 'bg-white/10 text-zinc-300 hover:text-white'
             }`}
           >
-            <IconCompass size={13} className={isCameraSyncOn ? 'text-black' : 'text-zinc-400'} />
-            <span>{isCameraSyncOn ? '[CAMERA LOCKSTEP: ON]' : '[CAMERA LOCKSTEP: OFF]'}</span>
+            <IconCompass size={13} className={isCameraSyncOn ? 'text-black' : 'text-zinc-300'} />
+            <span>{isCameraSyncOn ? 'Camera Sync: On' : 'Camera Sync: Off'}</span>
           </button>
 
           <button
             type="button"
             onClick={handleSwapEngines}
-            className="px-3 py-1 rounded text-xs font-bold bg-zinc-900 text-[var(--cabin-cyan)] hover:bg-zinc-800 border border-[var(--cockpit-border)] transition-colors"
+            className="px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-zinc-200 hover:bg-white/15 transition-colors"
           >
-            [SWAP A &lt;&gt; B]
+            Swap Panes
           </button>
         </div>
       </div>
@@ -211,37 +211,34 @@ export default function LiveComparisonView({
       {/* Dual Side-by-Side Comparison Viewports */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Pane A Viewport */}
-        <div className="flex flex-col rounded-xl overflow-hidden border border-[var(--cockpit-border)] bg-zinc-950">
-          <div className="flex items-center justify-between px-3 py-2 bg-zinc-900/90 border-b border-[var(--cockpit-border)]">
-            <div className="flex items-center gap-2 font-mono-numbers">
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-white font-bold">
-                [PANE A]
+        <div className="flex flex-col rounded-2xl overflow-hidden border border-white/10 bg-[#020305]">
+          <div className="flex items-center justify-between px-3 py-2 bg-zinc-950/90 border-b border-white/10">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-200 font-semibold">
+                Pane A
               </span>
-              <span className="text-xs font-bold text-white">{labelA.title}</span>
-              <span className="text-[10px] text-[var(--cabin-cyan)] hidden sm:inline">
-                ({labelA.subtitle})
-              </span>
+              <span className="text-xs font-semibold text-white">{labelA.title}</span>
             </div>
 
             {/* Quick selector for Pane A */}
             <div className="flex items-center gap-1">
               {(
                 [
-                  ['three-satellite', '3JS SAT'],
-                  ['three-animated', '3JS ANIM'],
-                  ['webgl-satellite', 'GL SAT'],
-                  ['webgl-animated', 'GL ANIM'],
-                  ['tactical-2d', '2D TACT'],
+                  ['three-satellite', '3JS Sat'],
+                  ['three-animated', '3JS Anim'],
+                  ['webgl-satellite', 'GL Sat'],
+                  ['webgl-animated', 'GL Anim'],
+                  ['tactical-2d', '2D'],
                 ] as const
               ).map(([val, label]) => (
                 <button
                   key={val}
                   type="button"
                   onClick={() => setEngineA(val)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono-numbers font-bold transition-all ${
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium transition-all ${
                     engineA === val
-                      ? 'bg-[var(--cabin-cyan)] text-black'
-                      : 'bg-zinc-800 text-zinc-400 hover:text-white'
+                      ? 'bg-sky-400 text-black font-semibold'
+                      : 'bg-white/5 text-zinc-400 hover:text-white'
                   }`}
                 >
                   {label}
@@ -256,37 +253,34 @@ export default function LiveComparisonView({
         </div>
 
         {/* Pane B Viewport */}
-        <div className="flex flex-col rounded-xl overflow-hidden border border-[var(--cockpit-border)] bg-zinc-950">
-          <div className="flex items-center justify-between px-3 py-2 bg-zinc-900/90 border-b border-[var(--cockpit-border)]">
-            <div className="flex items-center gap-2 font-mono-numbers">
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-white font-bold">
-                [PANE B]
+        <div className="flex flex-col rounded-2xl overflow-hidden border border-white/10 bg-[#020305]">
+          <div className="flex items-center justify-between px-3 py-2 bg-zinc-950/90 border-b border-white/10">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-200 font-semibold">
+                Pane B
               </span>
-              <span className="text-xs font-bold text-white">{labelB.title}</span>
-              <span className="text-[10px] text-[var(--solar-amber)] hidden sm:inline">
-                ({labelB.subtitle})
-              </span>
+              <span className="text-xs font-semibold text-white">{labelB.title}</span>
             </div>
 
             {/* Quick selector for Pane B */}
             <div className="flex items-center gap-1">
               {(
                 [
-                  ['three-satellite', '3JS SAT'],
-                  ['three-animated', '3JS ANIM'],
-                  ['webgl-satellite', 'GL SAT'],
-                  ['webgl-animated', 'GL ANIM'],
-                  ['tactical-2d', '2D TACT'],
+                  ['three-satellite', '3JS Sat'],
+                  ['three-animated', '3JS Anim'],
+                  ['webgl-satellite', 'GL Sat'],
+                  ['webgl-animated', 'GL Anim'],
+                  ['tactical-2d', '2D'],
                 ] as const
               ).map(([val, label]) => (
                 <button
                   key={val}
                   type="button"
                   onClick={() => setEngineB(val)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono-numbers font-bold transition-all ${
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium transition-all ${
                     engineB === val
-                      ? 'bg-[var(--solar-amber)] text-black'
-                      : 'bg-zinc-800 text-zinc-400 hover:text-white'
+                      ? 'bg-amber-400 text-black font-semibold'
+                      : 'bg-white/5 text-zinc-400 hover:text-white'
                   }`}
                 >
                   {label}

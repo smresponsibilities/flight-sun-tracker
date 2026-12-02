@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import type { Airport, FlightPathPoint } from '@/lib/flightCalculator';
 import { getSubsolarPoint } from '@/lib/solarTerminator';
 import { generateAnimatedEarthCanvas } from '@/lib/data/animatedEarthTexture';
+import { GLOBE_GEO_LABELS } from '@/lib/globeLabels';
 import { IconPlane } from './AviationIcons';
 
 interface CameraSyncState {
@@ -29,7 +30,6 @@ interface NativeWebGLGlobeViewProps {
 
 const GLOBE_RADIUS = 100;
 
-// Coordinate transformation: Lat/Lon -> 3D Vector matching standard sphere equirectangular UV mapping
 function latLonToVec3(lat: number, lon: number, radius: number): [number, number, number] {
   const phiRad = (90 - lat) * (Math.PI / 180);
   const thetaRad = (lon + 180) * (Math.PI / 180);
@@ -39,7 +39,6 @@ function latLonToVec3(lat: number, lon: number, radius: number): [number, number
   return [x, y, z];
 }
 
-// Minimal matrix math library for WebGL without external runtime overhead
 type Mat4 = Float32Array;
 
 function mat4_create(): Mat4 {
@@ -140,7 +139,22 @@ function mat4_multiply(out: Mat4, a: Mat4, b: Mat4): Mat4 {
   return out;
 }
 
-// Generate UV Sphere Geometry
+function projectPoint(
+  mvp: Mat4,
+  pt: [number, number, number],
+  width: number,
+  height: number
+): { x: number; y: number } {
+  const cx = mvp[0] * pt[0] + mvp[4] * pt[1] + mvp[8] * pt[2] + mvp[12];
+  const cy = mvp[1] * pt[0] + mvp[5] * pt[1] + mvp[9] * pt[2] + mvp[13];
+  const cw = mvp[3] * pt[0] + mvp[7] * pt[1] + mvp[11] * pt[2] + mvp[15];
+  const invW = cw !== 0 ? 1 / cw : 1;
+  return {
+    x: (cx * invW * 0.5 + 0.5) * width,
+    y: (-cy * invW * 0.5 + 0.5) * height,
+  };
+}
+
 function createSphereGeometry(radius: number, latBands: number, lonBands: number) {
   const positions: number[] = [];
   const normals: number[] = [];
@@ -186,7 +200,6 @@ function createSphereGeometry(radius: number, latBands: number, lonBands: number
   };
 }
 
-// Compile Shader Helper
 function createShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
   const shader = gl.createShader(type);
   if (!shader) return null;
@@ -200,7 +213,6 @@ function createShader(gl: WebGLRenderingContext, type: number, source: string): 
   return shader;
 }
 
-// Create Program Helper
 function createProgram(gl: WebGLRenderingContext, vsSource: string, fsSource: string): WebGLProgram | null {
   const vs = createShader(gl, gl.VERTEX_SHADER, vsSource);
   const fs = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
@@ -232,9 +244,9 @@ export default function NativeWebGLGlobeView({
   syncCamera,
 }: NativeWebGLGlobeViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const [isAutoTrack, setIsAutoTrack] = useState(false);
 
-  // Camera Orbit State
   const cameraState = useRef({
     yaw: 0.8,
     pitch: 0.35,
@@ -245,9 +257,14 @@ export default function NativeWebGLGlobeView({
   const isDragging = useRef(false);
   const lastMousePos = useRef({ x: 0, y: 0 });
 
-  // WebGL Context References
   const glRef = useRef<WebGLRenderingContext | null>(null);
   const animFrameRef = useRef<number>(0);
+
+  // Store latest dynamic props in refs so WebGL scene doesn't rebuild on every scrubber tick
+  const currentWaypointRef = useRef(currentWaypoint);
+  const currentTimeRef = useRef(currentTime);
+  currentWaypointRef.current = currentWaypoint;
+  currentTimeRef.current = currentTime;
 
   // Initialize WebGL Scene
   useEffect(() => {
@@ -261,11 +278,9 @@ export default function NativeWebGLGlobeView({
     }
     glRef.current = gl;
 
-    // Enable depth test
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
 
-    // 1. Earth Sphere Shaders: Animated Cel-Shaded vs Satellite
     const earthVS = `
       attribute vec3 aPosition;
       attribute vec3 aNormal;
@@ -284,7 +299,6 @@ export default function NativeWebGLGlobeView({
       }
     `;
 
-    // Satellite Fragment Shader
     const satFS = `
       precision mediump float;
       uniform sampler2D uDayTexture;
@@ -299,25 +313,24 @@ export default function NativeWebGLGlobeView({
         vec3 s = normalize(uSunDirection);
         float sunDot = dot(n, s);
 
-        float dayFactor = smoothstep(-0.05, 0.05, sunDot);
+        float dayFactor = smoothstep(-0.16, 0.14, sunDot);
 
         vec4 daySample = texture2D(uDayTexture, vUv);
         vec4 nightSample = texture2D(uNightTexture, vUv);
 
         float diffuse = clamp(sunDot, 0.0, 1.0);
-        vec3 dayColor = daySample.rgb * (0.18 + 0.88 * diffuse);
+        vec3 dayColor = daySample.rgb * (0.28 + 0.82 * pow(diffuse, 0.88));
 
-        float rimZone = 1.0 - smoothstep(0.0, 0.05, abs(sunDot));
-        vec3 sunsetRim = vec3(1.0, 0.55, 0.15) * (rimZone * 0.22);
+        float twilight = smoothstep(-0.15, 0.0, sunDot) * (1.0 - smoothstep(0.0, 0.14, sunDot));
+        vec3 twilightTint = vec3(0.85, 0.45, 0.18) * (twilight * 0.10);
 
-        vec3 nightColor = nightSample.rgb * 1.5;
-        vec3 finalColor = mix(nightColor, dayColor, dayFactor) + sunsetRim;
+        vec3 nightColor = daySample.rgb * 0.055 + nightSample.rgb * 1.35;
+        vec3 finalColor = mix(nightColor, dayColor, dayFactor) + twilightTint;
 
         gl_FragColor = vec4(finalColor, 1.0);
       }
     `;
 
-    // Animated Cel-Shaded Fragment Shader: Solid vibrant continents & deep slate oceans (NO wireframe)
     const animFS = `
       precision mediump float;
       uniform sampler2D uDayTexture;
@@ -331,28 +344,57 @@ export default function NativeWebGLGlobeView({
         vec3 s = normalize(uSunDirection);
         float sunDot = dot(n, s);
 
-        // Realistic hemispherical solar illumination: exactly half daylight, half deep night shadow
-        float dayFactor = smoothstep(-0.02, 0.02, sunDot);
+        float dayFactor = smoothstep(-0.15, 0.14, sunDot);
 
         vec4 mapSample = texture2D(uDayTexture, vUv);
 
-        // Solid vibrant emerald continents & deep slate oceans
-        vec3 dayColor = mapSample.rgb * (0.35 + 0.65 * max(0.0, sunDot));
-        vec3 nightColor = mapSample.rgb * 0.07 + vec3(0.01, 0.02, 0.04);
+        float diffuse = clamp(sunDot, 0.0, 1.0);
+        vec3 dayColor = mapSample.rgb * (0.42 + 0.62 * pow(diffuse, 0.85));
+        vec3 nightColor = mapSample.rgb * 0.14 + vec3(0.012, 0.022, 0.042);
 
-        // Cel-shaded solar terminator rim
-        float rimZone = 1.0 - smoothstep(0.0, 0.03, abs(sunDot));
-        vec3 sunsetRim = vec3(1.0, 0.6, 0.2) * (rimZone * 0.18);
+        float twilight = smoothstep(-0.14, 0.0, sunDot) * (1.0 - smoothstep(0.0, 0.14, sunDot));
+        vec3 twilightTint = vec3(0.75, 0.42, 0.22) * (twilight * 0.12);
 
-        vec3 finalColor = mix(nightColor, dayColor, dayFactor) + sunsetRim;
+        vec3 finalColor = mix(nightColor, dayColor, dayFactor) + twilightTint;
         gl_FragColor = vec4(finalColor, 1.0);
       }
     `;
 
-    const earthProg = createProgram(gl, earthVS, visualMode === 'animated' ? animFS : satFS);
-    if (!earthProg) return;
+    const atmoVS = `
+      attribute vec3 aPosition;
+      attribute vec3 aNormal;
+      uniform mat4 uMVP;
+      uniform mat4 uModel;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      void main() {
+        vec4 worldPos = uModel * vec4(aPosition, 1.0);
+        vWorldPos = worldPos.xyz;
+        vWorldNormal = normalize((uModel * vec4(aNormal, 0.0)).xyz);
+        gl_Position = uMVP * vec4(aPosition, 1.0);
+      }
+    `;
 
-    // Line / Solid Color Program for Flight Path Arc & Airliner
+    const atmoFS = `
+      precision mediump float;
+      uniform vec3 uCameraPos;
+      uniform vec3 uSunDirection;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      void main() {
+        vec3 viewDir = normalize(uCameraPos - vWorldPos);
+        vec3 n = normalize(vWorldNormal);
+        float fresnel = pow(1.0 - max(0.0, dot(n, viewDir)), 3.6);
+        float sunFacing = smoothstep(-0.25, 0.45, dot(n, normalize(uSunDirection)));
+        float alpha = fresnel * (0.08 + 0.52 * sunFacing);
+        gl_FragColor = vec4(0.38, 0.72, 0.98, alpha);
+      }
+    `;
+
+    const earthProg = createProgram(gl, earthVS, visualMode === 'animated' ? animFS : satFS);
+    const atmoProg = createProgram(gl, atmoVS, atmoFS);
+    if (!earthProg || !atmoProg) return;
+
     const colorVS = `
       attribute vec3 aPosition;
       uniform mat4 uMVP;
@@ -371,8 +413,9 @@ export default function NativeWebGLGlobeView({
     const colorProg = createProgram(gl, colorVS, colorFS);
     if (!colorProg) return;
 
-    // Create Sphere Mesh Buffers
-    const sphereGeo = createSphereGeometry(GLOBE_RADIUS, 48, 48);
+    // Sphere & Atmosphere Geometry
+    const sphereGeo = createSphereGeometry(GLOBE_RADIUS, 64, 64);
+    const atmoGeo = createSphereGeometry(GLOBE_RADIUS * 1.018, 64, 64);
 
     const posBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
@@ -390,6 +433,18 @@ export default function NativeWebGLGlobeView({
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, sphereGeo.indices, gl.STATIC_DRAW);
 
+    const atmoPosBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, atmoPosBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, atmoGeo.positions, gl.STATIC_DRAW);
+
+    const atmoNormBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, atmoNormBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, atmoGeo.normals, gl.STATIC_DRAW);
+
+    const atmoIndexBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, atmoIndexBuffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, atmoGeo.indices, gl.STATIC_DRAW);
+
     // Load Textures
     const dayTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, dayTex);
@@ -401,10 +456,14 @@ export default function NativeWebGLGlobeView({
     let nightTex: WebGLTexture | null = null;
 
     if (visualMode === 'animated') {
-      const animCanvas = generateAnimatedEarthCanvas();
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, animCanvas);
+      const uploadAnimCanvas = (c: HTMLCanvasElement) => {
+        if (!glRef.current) return;
+        gl.bindTexture(gl.TEXTURE_2D, dayTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      };
+      const animCanvas = generateAnimatedEarthCanvas(() => uploadAnimCanvas(animCanvas));
+      uploadAnimCanvas(animCanvas);
     } else {
-      // Default placeholder pixel
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([10, 20, 40, 255]));
 
       const dayImg = new Image();
@@ -444,6 +503,8 @@ export default function NativeWebGLGlobeView({
     gl.bindBuffer(gl.ARRAY_BUFFER, arcBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arcPoints), gl.STATIC_DRAW);
 
+    const planeBuffer = gl.createBuffer();
+
     // Initial camera framing
     const depPos = latLonToVec3(departure.latitude, departure.longitude, GLOBE_RADIUS);
     const arrPos = latLonToVec3(arrival.latitude, arrival.longitude, GLOBE_RADIUS);
@@ -451,8 +512,9 @@ export default function NativeWebGLGlobeView({
     const midY = (depPos[1] + arrPos[1]) * 0.5;
     const midZ = (depPos[2] + arrPos[2]) * 0.5;
     cameraState.current.target = [midX * 0.2, midY * 0.2, midZ * 0.2];
+    cameraState.current.yaw = Math.atan2(midX, midZ);
+    cameraState.current.pitch = 0.42;
 
-    // Main 60 FPS Render Loop
     const projMat = mat4_create();
     const viewMat = mat4_create();
     const mvpMat = mat4_create();
@@ -461,19 +523,20 @@ export default function NativeWebGLGlobeView({
     const render = () => {
       if (!canvas || !gl) return;
 
-      const dpr = window.devicePixelRatio || 1;
-      const w = canvas.clientWidth * dpr;
-      const h = canvas.clientHeight * dpr;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssW = canvas.clientWidth || 800;
+      const cssH = canvas.clientHeight || 480;
+      const w = Math.round(cssW * dpr);
+      const h = Math.round(cssH * dpr);
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
       }
 
       gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-      gl.clearColor(0.015, 0.023, 0.05, 1.0);
+      gl.clearColor(0.008, 0.012, 0.02, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-      // Camera coordinates from spherical orbit
       const yaw = cameraState.current.yaw;
       const pitch = Math.max(-1.45, Math.min(1.45, cameraState.current.pitch));
       const dist = cameraState.current.distance;
@@ -487,7 +550,15 @@ export default function NativeWebGLGlobeView({
       mat4_lookAt(viewMat, eye, cameraState.current.target, [0, 1, 0]);
       mat4_multiply(mvpMat, projMat, viewMat);
 
+      const activeTime = currentTimeRef.current;
+      const subsolar = getSubsolarPoint(activeTime);
+      const [sunX, sunY, sunZ] = latLonToVec3(subsolar.lat, subsolar.lon, 1.0);
+      const sunLen = Math.hypot(sunX, sunY, sunZ) || 1;
+      const sunDir: [number, number, number] = [sunX / sunLen, sunY / sunLen, sunZ / sunLen];
+
       // 1. Draw Earth Sphere
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
       gl.useProgram(earthProg);
 
       const aPosLoc = gl.getAttribLocation(earthProg, 'aPosition');
@@ -499,7 +570,6 @@ export default function NativeWebGLGlobeView({
       const uDayTexLoc = gl.getUniformLocation(earthProg, 'uDayTexture');
       const uNightTexLoc = gl.getUniformLocation(earthProg, 'uNightTexture');
 
-      // Bind Sphere Attributes
       gl.enableVertexAttribArray(aPosLoc);
       gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
       gl.vertexAttribPointer(aPosLoc, 3, gl.FLOAT, false, 0, 0);
@@ -514,14 +584,9 @@ export default function NativeWebGLGlobeView({
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
 
-      // Calculate Astronomical Sun Vector
-      const subsolar = getSubsolarPoint(currentTime);
-      const [sunX, sunY, sunZ] = latLonToVec3(subsolar.lat, subsolar.lon, 1.0);
-      const sunLen = Math.hypot(sunX, sunY, sunZ) || 1;
-
       gl.uniformMatrix4fv(uMVPLoc, false, mvpMat);
       gl.uniformMatrix4fv(uModelLoc, false, modelMat);
-      gl.uniform3f(uSunDirLoc, sunX / sunLen, sunY / sunLen, sunZ / sunLen);
+      gl.uniform3f(uSunDirLoc, sunDir[0], sunDir[1], sunDir[2]);
 
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, dayTex);
@@ -535,7 +600,33 @@ export default function NativeWebGLGlobeView({
 
       gl.drawElements(gl.TRIANGLES, sphereGeo.indices.length, gl.UNSIGNED_SHORT, 0);
 
-      // 2. Draw 3D Geodesic Flight Path Great Circle Arc
+      // 2. Draw Sunlit-Weighted Atmospheric Fresnel Halo
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.depthMask(false);
+      gl.useProgram(atmoProg);
+
+      const atPosLoc = gl.getAttribLocation(atmoProg, 'aPosition');
+      const atNormLoc = gl.getAttribLocation(atmoProg, 'aNormal');
+      gl.enableVertexAttribArray(atPosLoc);
+      gl.bindBuffer(gl.ARRAY_BUFFER, atmoPosBuffer);
+      gl.vertexAttribPointer(atPosLoc, 3, gl.FLOAT, false, 0, 0);
+
+      gl.enableVertexAttribArray(atNormLoc);
+      gl.bindBuffer(gl.ARRAY_BUFFER, atmoNormBuffer);
+      gl.vertexAttribPointer(atNormLoc, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, atmoIndexBuffer);
+      gl.uniformMatrix4fv(gl.getUniformLocation(atmoProg, 'uMVP'), false, mvpMat);
+      gl.uniformMatrix4fv(gl.getUniformLocation(atmoProg, 'uModel'), false, modelMat);
+      gl.uniform3f(gl.getUniformLocation(atmoProg, 'uCameraPos'), eye[0], eye[1], eye[2]);
+      gl.uniform3f(gl.getUniformLocation(atmoProg, 'uSunDirection'), sunDir[0], sunDir[1], sunDir[2]);
+
+      gl.drawElements(gl.TRIANGLES, atmoGeo.indices.length, gl.UNSIGNED_SHORT, 0);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+
+      // 3. Draw Sleek White Great Circle Flight Arc + 3D Delta Airliner
       if (arcPoints.length >= 6) {
         gl.useProgram(colorProg);
         const cPosLoc = gl.getAttribLocation(colorProg, 'aPosition');
@@ -543,62 +634,135 @@ export default function NativeWebGLGlobeView({
         const cColorLoc = gl.getUniformLocation(colorProg, 'uColor');
 
         gl.uniformMatrix4fv(cMVPLoc, false, mvpMat);
-        gl.uniform4f(cColorLoc, 0.22, 0.74, 0.97, 0.9); // Cabin Cyan #38bdf8
+        gl.uniform4f(cColorLoc, 0.97, 0.98, 0.99, 0.92);
 
         gl.enableVertexAttribArray(cPosLoc);
         gl.bindBuffer(gl.ARRAY_BUFFER, arcBuffer);
         gl.vertexAttribPointer(cPosLoc, 3, gl.FLOAT, false, 0, 0);
-        gl.lineWidth(3.0);
+        gl.lineWidth(2.0);
         gl.drawArrays(gl.LINE_STRIP, 0, arcPoints.length / 3);
 
-        // 3. Draw Subsolar Zenith Marker Orb (Solar Amber)
-        const [subX, subY, subZ] = latLonToVec3(subsolar.lat, subsolar.lon, GLOBE_RADIUS * 1.006);
-        const sunMarkerBuffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, sunMarkerBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([subX, subY, subZ]), gl.STATIC_DRAW);
-        gl.vertexAttribPointer(cPosLoc, 3, gl.FLOAT, false, 0, 0);
-        gl.uniform4f(cColorLoc, 0.98, 0.75, 0.14, 1.0); // #fbbf24
-        gl.drawArrays(gl.POINTS, 0, 1);
-        gl.deleteBuffer(sunMarkerBuffer);
-
-        // 4. Draw Departure (Amber) and Arrival (Emerald) Airport Markers
-        const depMarker = latLonToVec3(departure.latitude, departure.longitude, GLOBE_RADIUS * 1.004);
-        const arrMarker = latLonToVec3(arrival.latitude, arrival.longitude, GLOBE_RADIUS * 1.004);
-        const beaconsBuffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, beaconsBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...depMarker, ...arrMarker]), gl.STATIC_DRAW);
-        gl.vertexAttribPointer(cPosLoc, 3, gl.FLOAT, false, 0, 0);
-
-        gl.uniform4f(cColorLoc, 0.96, 0.62, 0.04, 1.0); // Departure Amber #f59e0b
-        gl.drawArrays(gl.POINTS, 0, 1);
-
-        gl.uniform4f(cColorLoc, 0.06, 0.72, 0.51, 1.0); // Arrival Emerald #10b981
-        gl.drawArrays(gl.POINTS, 1, 1);
-        gl.deleteBuffer(beaconsBuffer);
-
-        // 5. Draw Low-Poly Supersonic Airliner Marker at Current Waypoint
-        const currentPt = currentWaypoint || flightPath[0];
+        // 4. Low-Poly 3D Delta Supersonic Airliner oriented along Great Circle tangent
+        const currentPt = currentWaypointRef.current || flightPath[0];
         if (currentPt) {
-          const progress = flightPath.findIndex((p) => p === currentPt) / Math.max(1, flightPath.length - 1);
-          const altOffset = 1.010 + 0.020 * Math.sin(Math.max(0, progress) * Math.PI);
-          const [acX, acY, acZ] = latLonToVec3(currentPt.location.lat, currentPt.location.lon, GLOBE_RADIUS * altOffset);
+          const idx = Math.max(0, flightPath.findIndex((p) => p === currentPt));
+          const progress = idx / Math.max(1, flightPath.length - 1);
+          const altOffset = 1.012 + 0.020 * Math.sin(progress * Math.PI);
+          const pos = latLonToVec3(currentPt.location.lat, currentPt.location.lon, GLOBE_RADIUS * altOffset);
 
-          // Build low-poly delta supersonic airliner vertices
-          const planeBuffer = gl.createBuffer();
+          const nextPt = flightPath[Math.min(flightPath.length - 1, idx + 1)];
+          const nextPos = latLonToVec3(nextPt.location.lat, nextPt.location.lon, GLOBE_RADIUS * altOffset);
+
+          const upLen = Math.hypot(pos[0], pos[1], pos[2]) || 1;
+          const up: [number, number, number] = [pos[0] / upLen, pos[1] / upLen, pos[2] / upLen];
+
+          let fx = nextPos[0] - pos[0];
+          let fy = nextPos[1] - pos[1];
+          let fz = nextPos[2] - pos[2];
+          if (Math.hypot(fx, fy, fz) < 0.001 && idx > 0) {
+            const prevPt = flightPath[idx - 1];
+            const prevPos = latLonToVec3(prevPt.location.lat, prevPt.location.lon, GLOBE_RADIUS * altOffset);
+            fx = pos[0] - prevPos[0];
+            fy = pos[1] - prevPos[1];
+            fz = pos[2] - prevPos[2];
+          }
+          const fDotUp = fx * up[0] + fy * up[1] + fz * up[2];
+          fx -= up[0] * fDotUp;
+          fy -= up[1] * fDotUp;
+          fz -= up[2] * fDotUp;
+          const fLen = Math.hypot(fx, fy, fz) || 1;
+          const fwd: [number, number, number] = [fx / fLen, fy / fLen, fz / fLen];
+
+          // right = fwd x up
+          const rx = fwd[1] * up[2] - fwd[2] * up[1];
+          const ry = fwd[2] * up[0] - fwd[0] * up[2];
+          const rz = fwd[0] * up[1] - fwd[1] * up[0];
+          const rLen = Math.hypot(rx, ry, rz) || 1;
+          const right: [number, number, number] = [rx / rLen, ry / rLen, rz / rLen];
+
+          const ptLocal = (r: number, u: number, f: number): [number, number, number] => [
+            pos[0] + right[0] * r + up[0] * u + fwd[0] * f,
+            pos[1] + right[1] * r + up[1] * u + fwd[1] * f,
+            pos[2] + right[2] * r + up[2] * u + fwd[2] * f,
+          ];
+
+          const nose = ptLocal(0, 0.2, 2.8);
+          const tailC = ptLocal(0, 0.2, -1.8);
+          const wingL = ptLocal(-2.4, 0.0, -1.6);
+          const wingR = ptLocal(2.4, 0.0, -1.6);
+          const finTop = ptLocal(0, 1.3, -1.9);
+          const finBase = ptLocal(0, 0.2, -0.6);
+
+          const planeVerts = new Float32Array([
+            ...nose, ...wingL, ...tailC,
+            ...nose, ...tailC, ...wingR,
+            ...finBase, ...tailC, ...finTop,
+          ]);
+
           gl.bindBuffer(gl.ARRAY_BUFFER, planeBuffer);
-          gl.bufferData(
-            gl.ARRAY_BUFFER,
-            new Float32Array([
-              acX, acY, acZ,
-              acX + 1.2, acY + 0.8, acZ,
-              acX - 1.2, acY - 0.8, acZ,
-            ]),
-            gl.STATIC_DRAW
-          );
+          gl.bufferData(gl.ARRAY_BUFFER, planeVerts, gl.DYNAMIC_DRAW);
           gl.vertexAttribPointer(cPosLoc, 3, gl.FLOAT, false, 0, 0);
           gl.uniform4f(cColorLoc, 1.0, 1.0, 1.0, 1.0);
-          gl.drawArrays(gl.TRIANGLES, 0, 3);
-          gl.deleteBuffer(planeBuffer);
+          gl.drawArrays(gl.TRIANGLES, 0, 9);
+        }
+      }
+
+      // 5. Project 3D Geographic Labels & Circular Airport Badges onto Overlay
+      const overlay = overlayRef.current;
+      if (overlay) {
+        const ow = overlay.clientWidth;
+        const oh = overlay.clientHeight;
+        if (ow > 0 && oh > 0) {
+          const calcFacing = (pt: [number, number, number]) => {
+            const pLen = Math.hypot(pt[0], pt[1], pt[2]) || 1;
+            const nx = pt[0] / pLen, ny = pt[1] / pLen, nz = pt[2] / pLen;
+            const cx = eye[0] - pt[0], cy = eye[1] - pt[1], cz = eye[2] - pt[2];
+            const cLen = Math.hypot(cx, cy, cz) || 1;
+            return (nx * cx + ny * cy + nz * cz) / cLen;
+          };
+
+          for (let i = 0; i < GLOBE_GEO_LABELS.length; i++) {
+            const lbl = GLOBE_GEO_LABELS[i];
+            const el = overlay.querySelector<HTMLElement>(`[data-geo-id="${lbl.id}"]`);
+            if (!el) continue;
+            const pt = latLonToVec3(lbl.lat, lbl.lon, GLOBE_RADIUS * 1.005);
+            const facing = calcFacing(pt);
+            if (facing <= 0.15) {
+              el.style.opacity = '0';
+            } else {
+              const { x, y } = projectPoint(mvpMat, pt, ow, oh);
+              const alpha = Math.min(1, (facing - 0.15) / 0.3);
+              el.style.opacity = String(alpha * (lbl.kind === 'continent' ? 0.72 : 0.48));
+              el.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+            }
+          }
+
+          const depPt = latLonToVec3(departure.latitude, departure.longitude, GLOBE_RADIUS * 1.012);
+          const depEl = overlay.querySelector<HTMLElement>('[data-marker="dep"]');
+          if (depEl) {
+            const facing = calcFacing(depPt);
+            const { x, y } = projectPoint(mvpMat, depPt, ow, oh);
+            depEl.style.opacity = facing > 0.05 ? '1' : '0';
+            depEl.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+          }
+
+          const arrPt = latLonToVec3(arrival.latitude, arrival.longitude, GLOBE_RADIUS * 1.012);
+          const arrEl = overlay.querySelector<HTMLElement>('[data-marker="arr"]');
+          if (arrEl) {
+            const facing = calcFacing(arrPt);
+            const { x, y } = projectPoint(mvpMat, arrPt, ow, oh);
+            arrEl.style.opacity = facing > 0.05 ? '1' : '0';
+            arrEl.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+          }
+
+          const sunPt = latLonToVec3(subsolar.lat, subsolar.lon, GLOBE_RADIUS * 1.012);
+          const sunEl = overlay.querySelector<HTMLElement>('[data-marker="sun"]');
+          if (sunEl) {
+            const facing = calcFacing(sunPt);
+            const { x, y } = projectPoint(mvpMat, sunPt, ow, oh);
+            sunEl.style.opacity = facing > 0.08 ? '1' : '0';
+            sunEl.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+          }
         }
       }
 
@@ -607,7 +771,6 @@ export default function NativeWebGLGlobeView({
 
     animFrameRef.current = requestAnimationFrame(render);
 
-    // Mouse / Touch Orbit Controls
     const handleMouseDown = (e: MouseEvent) => {
       isDragging.current = true;
       lastMousePos.current = { x: e.clientX, y: e.clientY };
@@ -676,15 +839,19 @@ export default function NativeWebGLGlobeView({
       gl.deleteBuffer(normBuffer);
       gl.deleteBuffer(uvBuffer);
       gl.deleteBuffer(indexBuffer);
+      gl.deleteBuffer(atmoPosBuffer);
+      gl.deleteBuffer(atmoNormBuffer);
+      gl.deleteBuffer(atmoIndexBuffer);
       gl.deleteBuffer(arcBuffer);
+      gl.deleteBuffer(planeBuffer);
       gl.deleteTexture(dayTex);
       if (nightTex) gl.deleteTexture(nightTex);
       gl.deleteProgram(earthProg);
+      gl.deleteProgram(atmoProg);
       gl.deleteProgram(colorProg);
     };
-  }, [departure, arrival, flightPath, currentWaypoint, currentTime, visualMode, onCameraChange]);
+  }, [departure, arrival, flightPath, visualMode, onCameraChange]);
 
-  // Synchronize camera from external master state (for Live Comparison mode)
   useEffect(() => {
     if (!syncCamera) return;
     const dist = Math.hypot(syncCamera.x, syncCamera.y, syncCamera.z);
@@ -696,7 +863,6 @@ export default function NativeWebGLGlobeView({
     }
   }, [syncCamera]);
 
-  // Frame route handler
   const handleResetRoute = useCallback(() => {
     const depPos = latLonToVec3(departure.latitude, departure.longitude, GLOBE_RADIUS);
     const arrPos = latLonToVec3(arrival.latitude, arrival.longitude, GLOBE_RADIUS);
@@ -707,74 +873,113 @@ export default function NativeWebGLGlobeView({
     cameraState.current.target = [midX * 0.2, midY * 0.2, midZ * 0.2];
     cameraState.current.distance = GLOBE_RADIUS * 2.1;
     cameraState.current.yaw = Math.atan2(midX, midZ);
-    cameraState.current.pitch = 0.35;
+    cameraState.current.pitch = 0.42;
     setIsAutoTrack(false);
   }, [departure, arrival]);
 
   return (
-    <div className="cockpit-card rounded-xl border border-[var(--cockpit-border)] relative overflow-hidden flex flex-col shadow-2xl">
-      {/* WebGL Viewport Header Bar */}
+    <div className="cockpit-card rounded-2xl border border-white/10 relative overflow-hidden flex flex-col shadow-2xl bg-[#020305]">
       {!hideHeader && (
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--cockpit-border)] bg-zinc-950/85 backdrop-blur-md z-10">
-          <div className="flex items-center gap-2">
-            <div className="w-2.5 h-2.5 rounded-full bg-[var(--cabin-cyan)] animate-pulse" />
-            <span className="text-xs font-mono-numbers font-bold uppercase tracking-wider text-white">
-              3D EARTH GLOBE HUD [PURE WEBGL]
+        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-zinc-950/85 backdrop-blur-md z-10">
+          <div className="flex items-center gap-2.5">
+            <div className="w-2 h-2 rounded-full bg-sky-400" />
+            <span className="text-xs font-semibold tracking-wide text-white">
+              Native WebGL Globe
             </span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-[var(--cabin-cyan)] font-mono-numbers font-medium">
-              {visualMode === 'animated' ? 'CEL-SHADED SOLID CONTINENTS' : 'NASA SATELLITE CARTOGRAPHY'}
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 font-medium">
+              {visualMode === 'animated' ? 'Cel-Shaded' : 'NASA Satellite'}
             </span>
           </div>
 
-          {/* Action Controls */}
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setIsAutoTrack(!isAutoTrack)}
-              className={`px-2.5 py-1 rounded text-[11px] font-mono-numbers font-bold transition-all flex items-center gap-1.5 ${
+              className={`px-3 py-1 rounded-full text-[11px] font-medium transition-all flex items-center gap-1.5 ${
                 isAutoTrack
-                  ? 'bg-[var(--alert-emerald)] text-black shadow-lg shadow-emerald-500/20'
-                  : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800 border border-[var(--cockpit-border)]'
+                  ? 'bg-emerald-500 text-black font-semibold shadow-lg shadow-emerald-500/20'
+                  : 'bg-white/10 text-zinc-200 hover:bg-white/15'
               }`}
             >
-              <IconPlane size={12} className={isAutoTrack ? 'text-black' : 'text-zinc-400'} />
-              <span>{isAutoTrack ? '[TRACKING ON]' : '[AUTO-TRACK]'}</span>
+              <IconPlane size={12} className={isAutoTrack ? 'text-black' : 'text-zinc-300'} />
+              <span>{isAutoTrack ? 'Tracking' : 'Auto-Track'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleResetRoute}
-              className="px-2.5 py-1 rounded text-[11px] font-mono-numbers font-medium bg-zinc-900 text-zinc-300 hover:bg-zinc-800 border border-[var(--cockpit-border)] transition-colors"
+              className="px-3 py-1 rounded-full text-[11px] font-medium bg-white/10 text-zinc-200 hover:bg-white/15 transition-colors"
             >
-              [FRAME ROUTE]
+              Reset View
             </button>
           </div>
         </div>
       )}
 
-      {/* WebGL Canvas Container */}
-      <canvas
-        ref={canvasRef}
-        className="w-full h-[360px] sm:h-[440px] lg:h-[480px] block cursor-grab active:cursor-grabbing bg-[#04060d]"
-      />
+      {/* WebGL Canvas + Projected 3D Labels Overlay */}
+      <div className="relative w-full h-[360px] sm:h-[440px] lg:h-[480px] bg-[#020305]">
+        <canvas
+          ref={canvasRef}
+          className="w-full h-full block cursor-grab active:cursor-grabbing"
+        />
 
-      {/* Floating HUD Overlays */}
-      <div className="absolute bottom-3 left-3 z-10 flex flex-col gap-1.5 pointer-events-none font-mono-numbers">
-        <div className="px-2.5 py-1.5 rounded-lg bg-zinc-950/90 backdrop-blur-md border border-[var(--cockpit-border)] text-[11px] flex items-center gap-2 shadow-lg">
-          <div className="w-2.5 h-2.5 rounded-full bg-[var(--solar-amber)] shadow-sm shadow-amber-500/50" />
-          <span className="text-[var(--foreground-muted)]">[DEP] {departure.iata}:</span>
-          <span className="text-white font-bold">{departure.name}</span>
-        </div>
-        <div className="px-2.5 py-1.5 rounded-lg bg-zinc-950/90 backdrop-blur-md border border-[var(--cockpit-border)] text-[11px] flex items-center gap-2 shadow-lg">
-          <div className="w-2.5 h-2.5 rounded-full bg-[var(--alert-emerald)] shadow-sm shadow-emerald-500/50" />
-          <span className="text-[var(--foreground-muted)]">[ARR] {arrival.iata}:</span>
-          <span className="text-white font-bold">{arrival.name}</span>
+        <div
+          ref={overlayRef}
+          className="absolute inset-0 pointer-events-none overflow-hidden select-none z-10"
+        >
+          {GLOBE_GEO_LABELS.map((lbl) => (
+            <div
+              key={lbl.id}
+              data-geo-id={lbl.id}
+              style={{ opacity: 0 }}
+              className={`absolute top-0 left-0 whitespace-pre-line text-center leading-tight transition-opacity duration-100 ${
+                lbl.kind === 'continent'
+                  ? 'text-[10px] font-bold tracking-[0.22em] text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]'
+                  : 'text-[9px] font-medium tracking-wide text-sky-200/80 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]'
+              }`}
+            >
+              {lbl.text}
+            </div>
+          ))}
+
+          <div
+            data-marker="dep"
+            style={{ opacity: 0 }}
+            className="absolute top-0 left-0 w-8 h-8 rounded-full bg-amber-500 border-2 border-white shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center justify-center text-[10px] font-extrabold text-white tracking-tight"
+          >
+            {departure.iata}
+          </div>
+
+          <div
+            data-marker="arr"
+            style={{ opacity: 0 }}
+            className="absolute top-0 left-0 w-8 h-8 rounded-full bg-emerald-500 border-2 border-white shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center justify-center text-[10px] font-extrabold text-white tracking-tight"
+          >
+            {arrival.iata}
+          </div>
+
+          <div
+            data-marker="sun"
+            style={{ opacity: 0 }}
+            className="absolute top-0 left-0 px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 backdrop-blur-sm text-[8px] font-semibold tracking-wider text-amber-200 uppercase"
+          >
+            Zenith
+          </div>
         </div>
       </div>
 
-      <div className="absolute bottom-3 right-3 z-10 pointer-events-none font-mono-numbers">
-        <div className="px-2.5 py-1.5 rounded-lg bg-zinc-950/90 backdrop-blur-md border border-[var(--cockpit-border)] text-[10px] text-[var(--foreground-muted)] shadow-lg">
-          GL PIPELINE: DIRECT SHADERS | ORBIT: DRAG TO ROTATE
+      {/* Floating Minimalist Route Pill */}
+      <div className="absolute bottom-3 left-3 z-20 pointer-events-none flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/65 backdrop-blur-md border border-white/10 text-[11px] shadow-lg">
+        <span className="w-2 h-2 rounded-full bg-amber-500" />
+        <span className="text-white font-semibold">{departure.iata}</span>
+        <span className="text-zinc-500">to</span>
+        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+        <span className="text-white font-semibold">{arrival.iata}</span>
+      </div>
+
+      <div className="absolute bottom-3 right-3 z-20 pointer-events-none">
+        <div className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[10px] text-zinc-400">
+          Direct GL · Drag to orbit
         </div>
       </div>
     </div>
