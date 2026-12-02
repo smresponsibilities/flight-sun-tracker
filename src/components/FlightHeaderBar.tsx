@@ -100,7 +100,7 @@ export default function FlightHeaderBar({
               <div className="text-xs text-[var(--foreground-muted)] uppercase tracking-wider font-medium truncate max-w-[150px] mt-0.5">
                 {departureName}
               </div>
-              <div className="text-sm font-mono-numbers font-semibold text-zinc-300 mt-1">
+              <div className="text-sm font-mono-numbers font-semibold text-zinc-300 mt-1" suppressHydrationWarning>
                 STD {depHours}:{depMins} LCL
               </div>
             </div>
@@ -141,7 +141,7 @@ export default function FlightHeaderBar({
               <div className="text-xs text-[var(--foreground-muted)] uppercase tracking-wider font-medium truncate max-w-[150px] mt-0.5">
                 {arrivalName}
               </div>
-              <div className="text-sm font-mono-numbers font-semibold text-zinc-300 mt-1">
+              <div className="text-sm font-mono-numbers font-semibold text-zinc-300 mt-1" suppressHydrationWarning>
                 STA {arrHours}:{arrMins} LCL
               </div>
             </div>

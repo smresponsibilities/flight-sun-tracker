@@ -193,7 +193,7 @@ export function generateAnimatedEarthCanvas(onTextureReady?: () => void): HTMLCa
       }
     };
   } else if (onTextureReady) {
-    onTextureReady();
+    queueMicrotask(onTextureReady);
   }
 
   return cachedCanvas;

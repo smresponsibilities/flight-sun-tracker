@@ -455,7 +455,10 @@ export default function NativeWebGLGlobeView({
         gl.bindTexture(gl.TEXTURE_2D, dayTex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
       };
-      const animCanvas = generateAnimatedEarthCanvas(() => uploadAnimCanvas(animCanvas));
+      let animCanvas: HTMLCanvasElement | null = null;
+      animCanvas = generateAnimatedEarthCanvas(() => {
+        if (animCanvas) uploadAnimCanvas(animCanvas);
+      });
       uploadAnimCanvas(animCanvas);
     } else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([10, 20, 40, 255]));
