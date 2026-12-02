@@ -313,19 +313,16 @@ export default function NativeWebGLGlobeView({
         vec3 s = normalize(uSunDirection);
         float sunDot = dot(n, s);
 
-        float dayFactor = smoothstep(-0.16, 0.14, sunDot);
+        float dayFactor = smoothstep(-0.15, 0.15, sunDot);
 
         vec4 daySample = texture2D(uDayTexture, vUv);
         vec4 nightSample = texture2D(uNightTexture, vUv);
 
         float diffuse = clamp(sunDot, 0.0, 1.0);
-        vec3 dayColor = daySample.rgb * (0.28 + 0.82 * pow(diffuse, 0.88));
+        vec3 dayColor = daySample.rgb * (0.42 + 0.72 * pow(diffuse, 0.8));
 
-        float twilight = smoothstep(-0.15, 0.0, sunDot) * (1.0 - smoothstep(0.0, 0.14, sunDot));
-        vec3 twilightTint = vec3(0.85, 0.45, 0.18) * (twilight * 0.10);
-
-        vec3 nightColor = daySample.rgb * 0.055 + nightSample.rgb * 1.35;
-        vec3 finalColor = mix(nightColor, dayColor, dayFactor) + twilightTint;
+        vec3 nightColor = daySample.rgb * 0.08 + nightSample.rgb * 1.4;
+        vec3 finalColor = mix(nightColor, dayColor, dayFactor);
 
         gl_FragColor = vec4(finalColor, 1.0);
       }
@@ -344,18 +341,15 @@ export default function NativeWebGLGlobeView({
         vec3 s = normalize(uSunDirection);
         float sunDot = dot(n, s);
 
-        float dayFactor = smoothstep(-0.15, 0.14, sunDot);
+        float dayFactor = smoothstep(-0.14, 0.14, sunDot);
 
         vec4 mapSample = texture2D(uDayTexture, vUv);
 
         float diffuse = clamp(sunDot, 0.0, 1.0);
-        vec3 dayColor = mapSample.rgb * (0.42 + 0.62 * pow(diffuse, 0.85));
-        vec3 nightColor = mapSample.rgb * 0.14 + vec3(0.012, 0.022, 0.042);
+        vec3 dayColor = mapSample.rgb * (0.55 + 0.55 * pow(diffuse, 0.75));
+        vec3 nightColor = mapSample.rgb * 0.22 + vec3(0.015, 0.025, 0.048);
 
-        float twilight = smoothstep(-0.14, 0.0, sunDot) * (1.0 - smoothstep(0.0, 0.14, sunDot));
-        vec3 twilightTint = vec3(0.75, 0.42, 0.22) * (twilight * 0.12);
-
-        vec3 finalColor = mix(nightColor, dayColor, dayFactor) + twilightTint;
+        vec3 finalColor = mix(nightColor, dayColor, dayFactor);
         gl_FragColor = vec4(finalColor, 1.0);
       }
     `;

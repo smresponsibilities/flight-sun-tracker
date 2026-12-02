@@ -119,41 +119,41 @@ function renderTopologyCelShaded(
     const latNorm = Math.abs((y / height) - 0.5) * 2;
 
     if (elev <= 2) {
-      // Deep slate-navy ocean with subtle polar cooling
+      // Rich Jumpseat oceanic blue
       const poleMix = Math.max(0, (latNorm - 0.72) / 0.28);
-      dst[i] = Math.round(13 + poleMix * 16);
-      dst[i + 1] = Math.round(35 + poleMix * 28);
-      dst[i + 2] = Math.round(58 + poleMix * 30);
+      dst[i] = Math.round(22 + poleMix * 24);
+      dst[i + 1] = Math.round(62 + poleMix * 36);
+      dst[i + 2] = Math.round(98 + poleMix * 38);
       dst[i + 3] = 255;
     } else if (latNorm > 0.82 && elev > 10) {
       // Polar ice cap
-      dst[i] = 216;
-      dst[i + 1] = 228;
-      dst[i + 2] = 238;
+      dst[i] = 224;
+      dst[i + 1] = 234;
+      dst[i + 2] = 242;
       dst[i + 3] = 255;
     } else if (elev < 28) {
-      // Coastal lowlands: vibrant cel-shaded emerald
-      dst[i] = 44;
-      dst[i + 1] = 126;
-      dst[i + 2] = 82;
-      dst[i + 3] = 255;
-    } else if (elev < 75) {
-      // Continental plains: rich olive-green
-      dst[i] = 68;
-      dst[i + 1] = 148;
+      // Coastal lowlands: crisp Jumpseat emerald
+      dst[i] = 56;
+      dst[i + 1] = 140;
       dst[i + 2] = 88;
       dst[i + 3] = 255;
+    } else if (elev < 75) {
+      // Continental plains: natural olive-green
+      dst[i] = 86;
+      dst[i + 1] = 158;
+      dst[i + 2] = 92;
+      dst[i + 3] = 255;
     } else if (elev < 140) {
-      // Plateaus / arid highlands: warm sage-ochre
-      dst[i] = 112;
-      dst[i + 1] = 152;
-      dst[i + 2] = 94;
+      // Plateaus / arid highlands: warm sage-tan
+      dst[i] = 140;
+      dst[i + 1] = 162;
+      dst[i + 2] = 104;
       dst[i + 3] = 255;
     } else {
-      // Mountain ranges: crisp cel-shaded slate-stone
-      dst[i] = 158;
-      dst[i + 1] = 172;
-      dst[i + 2] = 162;
+      // Mountain ranges: crisp alpine stone
+      dst[i] = 182;
+      dst[i + 1] = 192;
+      dst[i + 2] = 184;
       dst[i + 3] = 255;
     }
   }

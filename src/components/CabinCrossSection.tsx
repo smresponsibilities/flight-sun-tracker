@@ -67,8 +67,8 @@ export default function CabinCrossSection({
       <div className="flex flex-wrap items-center justify-between pb-3 border-b border-[var(--cockpit-border)] mb-3 gap-2">
         <div className="flex items-center gap-2">
           <div className="w-2.5 h-2.5 rounded-full bg-[var(--cabin-cyan)] animate-pulse" />
-          <span className="text-xs uppercase tracking-wider font-mono-numbers text-white font-bold">
-            CABIN HUD [B787 / A350 GLASS CUTAWAY]
+          <span className="text-xs uppercase tracking-wider text-white font-semibold">
+            Cabin View · B787 / A350
           </span>
           <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-800 text-[var(--foreground-muted)] font-mono-numbers font-medium flex items-center gap-1">
             {activePreference === 'shade' ? <IconShade size={11} className="text-sky-400" /> : <IconSun size={11} className="text-amber-400" />}
@@ -562,7 +562,7 @@ export default function CabinCrossSection({
       <div className="grid grid-cols-2 gap-3 pt-3 border-t border-[var(--cockpit-border)] text-xs mt-3">
         {/* Port Status & Shade Toggle */}
         <div
-          className={`p-3 rounded-lg border ${
+          className={`p-3 rounded-xl border ${
             isPortRecommended
               ? 'border-[var(--alert-emerald)] bg-emerald-950/30'
               : isSunOnPort
@@ -570,33 +570,33 @@ export default function CabinCrossSection({
               : 'border-[var(--cockpit-border)] bg-zinc-900/60'
           }`}
         >
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="font-bold text-white text-xs">PORT SUITE [12A]</span>
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+            <span className="font-semibold text-white text-xs">Port · 12A</span>
             <button
               type="button"
               onClick={() => {
                 setAutoDim(false);
                 setPortShadeDown(!portShadeDown);
               }}
-              className={`px-2 py-0.5 rounded text-[10px] font-mono-numbers font-bold border transition-colors ${
+              className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors shrink-0 ${
                 portShadeDown
-                  ? 'bg-zinc-800 text-[var(--cabin-cyan)] border-[var(--cabin-cyan)]'
+                  ? 'bg-sky-500/15 text-sky-300 border-sky-400/50'
                   : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:bg-zinc-800'
               }`}
             >
-              {portShadeDown ? '[SHADE: DIMMED]' : '[SHADE: UP]'}
+              {portShadeDown ? 'Shade Dimmed' : 'Shade Up'}
             </button>
           </div>
 
-          <div className="text-[11px] font-mono-numbers">
+          <div className="text-[11px]">
             {isNight ? (
-              <span className="text-indigo-400">Night rest lighting - optimal sleep condition</span>
+              <span className="text-indigo-400">Night rest lighting — zero glare</span>
             ) : isPortRecommended ? (
-              <span className="text-[var(--alert-emerald)] font-bold">
+              <span className="text-[var(--alert-emerald)] font-semibold">
                 {activePreference === 'shade' ? 'Recommended: 100% glare protection' : 'Recommended: Prime daylight scenic view'}
               </span>
             ) : isSunOnPort ? (
-              <span className="text-[var(--solar-amber)] font-bold">
+              <span className="text-[var(--solar-amber)] font-semibold">
                 Direct solar glare on window ({Math.round(clampedElev)}° alt)
               </span>
             ) : (
@@ -607,7 +607,7 @@ export default function CabinCrossSection({
 
         {/* Starboard Status & Shade Toggle */}
         <div
-          className={`p-3 rounded-lg border ${
+          className={`p-3 rounded-xl border ${
             isStarboardRecommended
               ? 'border-[var(--alert-emerald)] bg-emerald-950/30'
               : isSunOnStarboard
@@ -615,33 +615,33 @@ export default function CabinCrossSection({
               : 'border-[var(--cockpit-border)] bg-zinc-900/60'
           }`}
         >
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="font-bold text-white text-xs">STARBOARD SUITE [12K]</span>
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+            <span className="font-semibold text-white text-xs">Starboard · 12K</span>
             <button
               type="button"
               onClick={() => {
                 setAutoDim(false);
                 setStarboardShadeDown(!starboardShadeDown);
               }}
-              className={`px-2 py-0.5 rounded text-[10px] font-mono-numbers font-bold border transition-colors ${
+              className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors shrink-0 ${
                 starboardShadeDown
-                  ? 'bg-zinc-800 text-[var(--cabin-cyan)] border-[var(--cabin-cyan)]'
+                  ? 'bg-sky-500/15 text-sky-300 border-sky-400/50'
                   : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:bg-zinc-800'
               }`}
             >
-              {starboardShadeDown ? '[SHADE: DIMMED]' : '[SHADE: UP]'}
+              {starboardShadeDown ? 'Shade Dimmed' : 'Shade Up'}
             </button>
           </div>
 
-          <div className="text-[11px] font-mono-numbers">
+          <div className="text-[11px]">
             {isNight ? (
-              <span className="text-indigo-400">Night rest lighting - optimal sleep condition</span>
+              <span className="text-indigo-400">Night rest lighting — zero glare</span>
             ) : isStarboardRecommended ? (
-              <span className="text-[var(--alert-emerald)] font-bold">
+              <span className="text-[var(--alert-emerald)] font-semibold">
                 {activePreference === 'shade' ? 'Recommended: 100% glare protection' : 'Recommended: Prime daylight scenic view'}
               </span>
             ) : isSunOnStarboard ? (
-              <span className="text-[var(--solar-amber)] font-bold">
+              <span className="text-[var(--solar-amber)] font-semibold">
                 Direct solar glare on window ({Math.round(clampedElev)}° alt)
               </span>
             ) : (

@@ -53,16 +53,12 @@ const LiveComparisonView = dynamic(() => import('./LiveComparisonView'), {
   ),
 });
 
-// Default initial flight: JFK -> LHR daytime transatlantic
+// Default initial flight: deterministic SSR-safe date to avoid React hydration mismatch #418
 function getInitialFlight(): FlightDetails {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  tomorrow.setUTCHours(14, 0, 0, 0); // 14:00 UTC = 10:00 AM EDT New York departure (Sun high in sky!)
-
   return {
     departure: 'JFK',
     arrival: 'LHR',
-    departureTime: tomorrow,
+    departureTime: new Date('2026-06-21T14:00:00.000Z'), // 14:00 UTC summer solstice daytime transatlantic
     durationMinutes: 420, // 7h 00m
     preference: 'shade',
   };
